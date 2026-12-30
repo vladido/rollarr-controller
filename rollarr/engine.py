@@ -9,6 +9,7 @@ from .identity import SeriesIdentity, normalized_release_title, title_matches_se
 from .inventory import inventory_from_paths
 from .metainfo import parse_metainfo
 from .topics import topic_identity
+from . import recovery
 
 
 
@@ -136,6 +137,7 @@ class Engine:
         now = now or datetime.now(timezone.utc)
         summary = {key: 0 for key in ("series_added", "groups", "candidates", "rejected", "adopted",
                                       "proposed_grab", "grabbed", "proposed_update", "updated", "confirmed")}
+        recovery.reconcile(self)
         self._recover_pending()
         for pending in self.ledger.pending():
             imported = {row["episodeNumber"] for row in self.sonarr.episodes(pending.series_id)
@@ -197,6 +199,8 @@ class Engine:
         policy = Policy(self.config.min_seeders, self.config.max_bytes_per_episode, frozenset())
 
         for (series_id, season), wanted in groups.items():
+            if recovery.blocked(self, series_id, season):
+                continue
             first_missing = min(row["episodeNumber"] for row in wanted)
             series = self.sonarr.series(series_id)
             if series.get("monitored") is False:
@@ -315,6 +319,13 @@ class Engine:
                 continue
             endpoint, _, _, _, _, _, _, release, meta, topic, state, episode_ids = max(
                 choices, key=lambda x: x[:7])
+            queue_rows = recovery.group(self.sonarr.queue(), series_id, season)
+            if queue_rows:
+                release = recovery.recover(self, series_id, season, release, meta)
+                if release is None:
+                    continue
+            elif any(_reason_text(r).startswith('Release in queue') for r in release.get('rejections', [])):
+                continue
             action = "grab" if state is None else "update"
             if self.config.dry_run:
                 self._audit({"event": f"proposed_{action}", "series_id": series_id,

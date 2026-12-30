@@ -117,6 +117,17 @@ Startup immediately schedules a cycle; the interval is at least 60 seconds. Revi
 
 Default mode is `ROLLARR_DRY_RUN=true`. A healthy container means only deployed; production readiness requires a real append-only update and native Sonarr import.
 
+## Recovering a stalled season pack
+
+For example, a completed torrent contains episodes 1–10 of 12. Sonarr has imported all ten files but still counts the entire season as queued. When a complete replacement appears, Rollarr can release the stale queue entry without deleting or blocklisting the torrent.
+
+- Start with `ROLLARR_DRY_RUN=true`. Look for `pack_proposed` in `/state/audit.jsonl`. Setting `ROLLARR_DRY_RUN=false` enables **all** live actions, including recovery. There is no separate recovery switch.
+- Recovery requires one completed, seeding qBittorrent download, a monitored season, matching import history, file sizes and episode numbers, and a complete replacement with a different hash. Sonarr must see the same absolute download paths as qBittorrent. Ambiguous files, unrelated import errors and active downloads are not dismissed.
+- If the replacement uses the same folder name, Rollarr renames the old torrent's folder through qBittorrent. External references to the original path may break. Allow space for another full download.
+- After dismissing the old queue entry, Rollarr repeats the search and checks Sonarr approval, torrent identity and paths before submission. A failure at this point can leave the old entry dismissed without a new download.
+
+`/state/pack-<series>-<season>.json` prevents another attempt for that season. After verifying the completed torrent, library files and import history for the missing episodes, Rollarr records `pack_verified` and renames the file to `.verified`. If verification stalls, inspect the audit log, both hashes, paths and Sonarr history before intervening. Do not delete the lock to force a retry.
+
 ## Observability and control API
 
 The stdlib HTTP server listens on `ROLLARR_HEALTH_PORT` (default `8080`). The

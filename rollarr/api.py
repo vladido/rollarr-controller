@@ -41,6 +41,30 @@ class SonarrClient(_Client):
     def __init__(self, base_url: str, api_key: str):
         super().__init__(base_url, {"X-Api-Key": api_key})
 
+    def queue(self):
+        rows = []
+        for page in range(1, 101):
+            result = self.request('GET', f'/api/v3/queue?pageSize=500&page={page}&includeUnknownSeriesItems=true')
+            rows.extend(result['records'])
+            if len(rows) == result['totalRecords'] and len({x['id'] for x in rows}) == len(rows):
+                return rows
+            if not result['records']:
+                break
+        raise RuntimeError('unstable queue')
+
+    def episode_files(self, s):
+        return self.request('GET', f'/api/v3/episodefile?seriesId={s}')
+
+    def disk(self, folder):
+        arg = urllib.parse.urlencode(dict(path=folder.rstrip('/')+'/', includeFiles='true'))
+        data = self.request('GET', '/api/v3/filesystem?'+arg)
+        entries = {x['path']: x['size'] for x in data['files']}
+        entries.update({x['path'].rstrip('/'): None for x in data['directories']})
+        return entries
+
+    def dismiss(self, row):
+        return self.request('DELETE', f'/api/v3/queue/{int(row)}?removeFromClient=false&blocklist=false&changeCategory=false&skipRedownload=true')
+
     def missing(self):
         return self.request("GET", "/api/v3/wanted/missing?page=1&pageSize=1000&sortKey=airDateUtc&sortDirection=ascending&includeSeries=true")
 
@@ -62,6 +86,10 @@ class SonarrClient(_Client):
         return self.request("GET", "/api/v3/parse?" + query)
 
     def download(self, url: str) -> bytes:
+        # Indexer links carry their own authorization; never forward Sonarr credentials.
+        if urllib.parse.urlsplit(url).scheme in ("http", "https"):
+            with urllib.request.urlopen(url, timeout=120) as response:
+                return response.read()
         return self.request("GET", url)
 
     def grab(self, release: dict, *, series_id: int, episode_ids: tuple[int, ...]):
@@ -78,6 +106,11 @@ class QbitClient(_Client):
     def __init__(self, base_url: str, api_key: str, wait_seconds: float = 1.0):
         super().__init__(base_url, {"Authorization": "Bearer " + api_key})
         self.wait_seconds = wait_seconds
+
+    def rename_root(self, h, old, new):
+        body = urllib.parse.urlencode(dict(hash=h, oldPath=old, newPath=new)).encode()
+        return self.request('POST','/api/v2/torrents/renameFolder',data=body,
+                            headers={'Content-Type':'application/x-www-form-urlencoded'})
 
     def torrents(self):
         return self.request("GET", "/api/v2/torrents/info")

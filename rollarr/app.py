@@ -281,6 +281,8 @@ _AUDIT_FIELDS = frozenset({
     "error", "subject",
 })
 _AUDIT_EVENTS = frozenset({
+    "pack_ready", "pack_held", "pack_proposed", "pack_retained", "pack_dismissed",
+    "pack_verified", "pack_check_failed",
     "pending_recovered", "import_confirmed", "series_added", "candidate_rejected",
     "torrent_probe_failed", "waiting_for_import", "proposed_grab", "proposed_update",
     "grab_submitted", "update_submitted", "scan_complete",
